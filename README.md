@@ -1,9 +1,9 @@
 ﻿# DigiSkye
 
-DigiSkye is the local working name for the Skyprint permission-based digital communications identity.
+DigiSkye is a permission-based digital communications identity platform. Each user has a unique Digiprint.
 
 ## MVP milestone
-- Generate a random DigiSkye ID.
+- Generate a random Digiprint.
 - Generate an Ed25519 public/private key pair in the browser.
 - Register only the public key with the server.
 - Challenge and verify signed requests server-side.

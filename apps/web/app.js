@@ -5,7 +5,7 @@ const identityId = document.querySelector("#identity-id");
 const downloadKey = document.querySelector("#download-key");
 
 let privateKeyForDownload = null;
-let registeredId = null;
+let registeredDigiprint = null;
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -32,15 +32,15 @@ form.addEventListener("submit", async (event) => {
       throw new Error(registrationBody.error ?? "Registration failed");
     }
 
-    registeredId = registrationBody.id;
-    identityId.textContent = registeredId;
+    registeredDigiprint = registrationBody.id;
+    identityId.textContent = registeredDigiprint;
     result.hidden = false;
     status.textContent = "Identity registered. Requesting a server challenge...";
 
     const challengeResponse = await fetch("/api/challenge", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: registeredId }),
+      body: JSON.stringify({ id: registeredDigiprint }),
     });
     const challengeBody = await challengeResponse.json();
     if (!challengeResponse.ok) {
@@ -61,7 +61,7 @@ form.addEventListener("submit", async (event) => {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        id: registeredId,
+        id: registeredDigiprint,
         challenge: challengeBody.challenge,
         signature: signatureText,
       }),
@@ -79,18 +79,18 @@ form.addEventListener("submit", async (event) => {
 });
 
 downloadKey.addEventListener("click", () => {
-  if (!privateKeyForDownload || !registeredId) {
+  if (!privateKeyForDownload || !registeredDigiprint) {
     return;
   }
 
   const blob = new Blob(
-    [JSON.stringify({ id: registeredId, privateKey: privateKeyForDownload }, null, 2)],
+    [JSON.stringify({ id: registeredDigiprint, privateKey: privateKeyForDownload }, null, 2)],
     { type: "application/json" },
   );
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${registeredId}-private-key.json`;
+  link.download = `${registeredDigiprint}-private-key.json`;
   link.click();
   URL.revokeObjectURL(url);
 });

@@ -3,7 +3,7 @@ import { webcrypto } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createChallenge, generateDigiskyeId } from "./identity.js";
+import { createChallenge, generateDigiprint } from "./identity.js";
 import { IdentityStore, type PublicKeyJson } from "./store.js";
 
 const port = Number(process.env.PORT ?? 3000);
@@ -101,7 +101,7 @@ export const server = createServer(async (request, response) => {
         return;
       }
 
-      const id = generateDigiskyeId();
+      const id = generateDigiprint();
       store.add({
         id,
         displayName,
