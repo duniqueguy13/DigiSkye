@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DigiSkye</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="shell">
+      <header>
+        <p class="eyebrow">Skyprint ID</p>
+        <h1>DigiSkye</h1>
+        <p class="subtitle">Create an identity you control.</p>
+      </header>
+
+      <section class="card" aria-labelledby="create-heading">
+        <h2 id="create-heading">Create your identity</h2>
+        <form id="register-form">
+          <label for="display-name">Display name</label>
+          <input id="display-name" name="displayName" maxlength="80" required />
+          <button type="submit">Generate and register</button>
+        </form>
+        <p id="status" role="status"></p>
+        <div id="result" hidden>
+          <p><strong>DigiSkye ID</strong></p>
+          <code id="identity-id"></code>
+          <button id="download-key" type="button">Download private key</button>
+          <p class="warning">Keep the private key safe. The server only receives the public key.</p>
+        </div>
+      </section>
+    </main>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
