@@ -7,6 +7,13 @@ const downloadKey = document.querySelector("#download-key");
 let privateKeyForDownload = null;
 let registeredDigiprint = null;
 
+function toBase64Url(buffer) {
+  return btoa(String.fromCharCode(...new Uint8Array(buffer)))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   status.textContent = "Generating an Ed25519 key pair...";
@@ -21,10 +28,22 @@ form.addEventListener("submit", async (event) => {
     const publicKey = await crypto.subtle.exportKey("jwk", keyPair.publicKey);
     privateKeyForDownload = await crypto.subtle.exportKey("jwk", keyPair.privateKey);
 
+    const registrationMessage =
+      `digiskye:v1|register|${publicKey.x}|${displayName}`;
+    const registrationSignature = await crypto.subtle.sign(
+      { name: "Ed25519" },
+      keyPair.privateKey,
+      new TextEncoder().encode(registrationMessage),
+    );
+
     const registration = await fetch("/api/register", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ displayName, publicKey }),
+      body: JSON.stringify({
+        displayName,
+        publicKey,
+        signature: toBase64Url(registrationSignature),
+      }),
     });
     const registrationBody = await registration.json();
 
@@ -50,12 +69,11 @@ form.addEventListener("submit", async (event) => {
     const signature = await crypto.subtle.sign(
       { name: "Ed25519" },
       keyPair.privateKey,
-      new TextEncoder().encode(challengeBody.challenge),
+      new TextEncoder().encode(
+        `digiskye:v1|login|${registeredDigiprint}|${challengeBody.challenge}`,
+      ),
     );
-    const signatureText = btoa(String.fromCharCode(...new Uint8Array(signature)))
-      .replace(/\+/g, "-")
-      .replace(/\//g, "_")
-      .replace(/=+$/, "");
+    const signatureText = toBase64Url(signature);
 
     const verifyResponse = await fetch("/api/verify", {
       method: "POST",

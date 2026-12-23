@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { webcrypto } from "node:crypto";
+
+process.env.NODE_ENV = "test";
+
+let server: import("node:http").Server;
+let baseUrl: string;
+let store: typeof import("../src/store.js").IdentityStore.prototype;
+
+before(async () => {
+  const module = await import("../src/server.js");
+  store = module.store;
+  server = module.server;
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  assert(address && typeof address !== "string");
+  baseUrl = `http://127.0.0.1:${address.port}`;
+});
+
+after(async () => {
+  await new Promise<void>((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+});
+
+async function createIdentity(displayName = "Ada") {
+  const keyPair = await webcrypto.subtle.generateKey(
+    { name: "Ed25519", namedCurve: "Ed25519" },
+    true,
+    ["sign", "verify"],
+  );
+  const publicKey = await webcrypto.subtle.exportKey("jwk", keyPair.publicKey);
+  const registrationMessage = `digiskye:v1|register|${publicKey.x}|${displayName}`;
+  const signature = await webcrypto.subtle.sign(
+    { name: "Ed25519" },
+    keyPair.privateKey,
+    new TextEncoder().encode(registrationMessage),
+  );
+
+  const registration = await fetch(`${baseUrl}/api/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      displayName,
+      publicKey: { ...publicKey, d: "private-field-must-not-be-stored" },
+      signature: Buffer.from(signature).toString("base64url"),
+    }),
+  });
+
+  return { keyPair, publicKey, registration };
+}
+
+test("registration rejects a duplicate public key", async () => {
+  const first = await createIdentity("Ada");
+  assert.equal(first.registration.status, 201);
+
+  const secondKeyPair = await webcrypto.subtle.generateKey(
+    { name: "Ed25519", namedCurve: "Ed25519" },
+    true,
+    ["sign", "verify"],
+  );
+  void secondKeyPair;
+
+  const publicKey = first.publicKey;
+  const displayName = "Grace";
+  const message = `digiskye:v1|register|${publicKey.x}|${displayName}`;
+  const signature = await webcrypto.subtle.sign(
+    { name: "Ed25519" },
+    first.keyPair.privateKey,
+    new TextEncoder().encode(message),
+  );
+  const duplicate = await fetch(`${baseUrl}/api/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      displayName,
+      publicKey,
+      signature: Buffer.from(signature).toString("base64url"),
+    }),
+  });
+
+  assert.equal(duplicate.status, 409);
+});
+
+test("registration strips private JWK fields", async () => {
+  const identity = await createIdentity("Lin");
+  assert.equal(identity.registration.status, 201);
+  const body = await identity.registration.json();
+  const registered = (store as unknown as { get(id: string): unknown }).get(body.id) as {
+    publicKey: Record<string, unknown>;
+  };
+  assert.deepEqual(Object.keys(registered.publicKey).sort(), ["crv", "kty", "x"]);
+  assert.equal("d" in registered.publicKey, false);
+});
+
+test("oversized request bodies return 413", async () => {
+  const response = await fetch(`${baseUrl}/api/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ displayName: "x".repeat(20_000) }),
+  });
+  assert.equal(response.status, 413);
+});
+
+test("login creates a session and rejects bad and replayed signatures", async () => {
+  const identity = await createIdentity("Mina");
+  assert.equal(identity.registration.status, 201);
+  const registrationBody = await identity.registration.json();
+  const id = registrationBody.id;
+
+  const challengeResponse = await fetch(`${baseUrl}/api/challenge`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  assert.equal(challengeResponse.status, 200);
+  const { challenge } = await challengeResponse.json();
+  const message = `digiskye:v1|login|${id}|${challenge}`;
+
+  const badSignature = await webcrypto.subtle.sign(
+    { name: "Ed25519" },
+    identity.keyPair.privateKey,
+    new TextEncoder().encode(`${message}|wrong-context`),
+  );
+  const bad = await fetch(`${baseUrl}/api/verify`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id, challenge, signature: Buffer.from(badSignature).toString("base64url") }),
+  });
+  assert.equal(bad.status, 401);
+
+  const secondChallengeResponse = await fetch(`${baseUrl}/api/challenge`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  const secondChallengeBody = await secondChallengeResponse.json();
+
+  const validSignature = await webcrypto.subtle.sign(
+    { name: "Ed25519" },
+    identity.keyPair.privateKey,
+    new TextEncoder().encode(`digiskye:v1|login|${id}|${secondChallengeBody.challenge}`),
+  );
+  const valid = await fetch(`${baseUrl}/api/verify`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      id,
+      challenge: secondChallengeBody.challenge,
+      signature: Buffer.from(validSignature).toString("base64url"),
+    }),
+  });
+  assert.equal(valid.status, 200);
+  assert.match(valid.headers.get("set-cookie") ?? "", /digiskye_session=/);
+  assert.equal(valid.headers.get("x-frame-options"), "DENY");
+  assert.match(valid.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
+
+  const replay = await fetch(`${baseUrl}/api/verify`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      id,
+      challenge: secondChallengeBody.challenge,
+      signature: Buffer.from(validSignature).toString("base64url"),
+    }),
+  });
+  assert.equal(replay.status, 401);
+});

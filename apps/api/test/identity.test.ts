@@ -26,3 +26,12 @@ test("an expired challenge is rejected", () => {
 
   assert.equal(store.consumeChallenge("DGP-TEST-TEST-TEST", "challenge-one"), false);
 });
+
+test("multiple challenges remain independently usable", () => {
+  const store = new IdentityStore();
+  store.setChallenge("DGP-TEST-TEST-TEST", "challenge-one");
+  store.setChallenge("DGP-TEST-TEST-TEST", "challenge-two");
+
+  assert.equal(store.consumeChallenge("DGP-TEST-TEST-TEST", "challenge-one"), true);
+  assert.equal(store.consumeChallenge("DGP-TEST-TEST-TEST", "challenge-two"), true);
+});
