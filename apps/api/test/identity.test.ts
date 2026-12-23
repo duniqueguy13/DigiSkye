@@ -116,3 +116,23 @@ test("vault items stay encrypted and can be listed only by owner", () => {
   assert.equal(store.getVaultItems("DGP-VAUL-TOWN-ER01")[0].ciphertext, "ciphertext-only");
   assert.equal(store.getVaultItems("DGP-OTHER-OWNER").length, 0);
 });
+
+test("audit events are persisted and visible to the related identity", () => {
+  const store = new IdentityStore(":memory:");
+  store.addAuditEvent({
+    actorId: "DGP-AUDI-TOR-ONE",
+    action: "identity.registered",
+  });
+  store.addAuditEvent({
+    actorId: "DGP-PEER-TEST-TWO",
+    action: "connection.requested",
+    targetId: "DGP-AUDI-TOR-ONE",
+    details: { connectionId: "connection-one" },
+  });
+
+  const events = store.getAuditEvents("DGP-AUDI-TOR-ONE");
+  assert.equal(events.length, 2);
+  const connectionEvent = events.find((event) => event.action === "connection.requested");
+  assert.equal(connectionEvent?.details.connectionId, "connection-one");
+  store.close();
+});

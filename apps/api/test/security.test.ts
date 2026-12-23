@@ -220,6 +220,24 @@ test("login creates a session and rejects bad and replayed signatures", async ()
   assert.equal(valid.headers.get("x-frame-options"), "DENY");
   assert.match(valid.headers.get("content-security-policy") ?? "", /frame-ancestors 'none'/);
 
+  const cookie = valid.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(cookie);
+  const invitation = await fetch(`${baseUrl}/api/invitations`, {
+    method: "POST",
+    headers: { cookie },
+    body: "{}",
+  });
+  assert.equal(invitation.status, 201);
+  const invitationBody = await invitation.json();
+  const qr = await fetch(`${baseUrl}/api/invitations/${invitationBody.token}/qr`);
+  assert.equal(qr.status, 200);
+  assert.match(qr.headers.get("content-type") ?? "", /image\/svg\+xml/);
+  const audit = await fetch(`${baseUrl}/api/audit`, {
+    headers: { cookie },
+  });
+  assert.equal(audit.status, 200);
+  assert.ok((await audit.json()).items.length >= 2);
+
   const replay = await fetch(`${baseUrl}/api/verify`, {
     method: "POST",
     headers: { "content-type": "application/json" },

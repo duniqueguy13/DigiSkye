@@ -352,3 +352,27 @@ document.querySelector("#import-vault").addEventListener("change", async (event)
       error instanceof Error ? error.message : "Could not import .dsky file";
   }
 });
+
+document.querySelector("#load-audit").addEventListener("click", async () => {
+  const response = await fetch("/api/audit");
+  const body = await response.json();
+  const list = document.querySelector("#audit-items");
+  list.replaceChildren();
+  if (!response.ok) {
+    const entry = document.createElement("li");
+    entry.textContent = body.error ?? "Could not load account activity";
+    list.append(entry);
+    return;
+  }
+  if (body.items.length === 0) {
+    const entry = document.createElement("li");
+    entry.textContent = "No account activity recorded.";
+    list.append(entry);
+    return;
+  }
+  for (const item of body.items) {
+    const entry = document.createElement("li");
+    entry.textContent = `${item.action} — ${new Date(item.createdAt).toLocaleString()}`;
+    list.append(entry);
+  }
+});

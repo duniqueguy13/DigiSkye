@@ -54,6 +54,7 @@ h1 {
   background: rgba(13, 22, 38, 0.92);
   padding: 28px;
   box-shadow: 0 24px 80px rgba(0, 0, 0, 0.28);
+  margin-top: 20px;
 }
 
 form {
@@ -124,4 +125,13 @@ code {
 #status {
   min-height: 24px;
   color: #9fb0c8;
+}
+
+#audit-items,
+#vault-items {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding-left: 20px;
+  color: #b9c8dc;
 }

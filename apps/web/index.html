@@ -82,6 +82,12 @@
         <label for="import-vault">Import vault .dsky</label>
         <input id="import-vault" type="file" accept=".dsky" />
       </section>
+
+      <section class="card" aria-labelledby="audit-heading">
+        <h2 id="audit-heading">Account activity</h2>
+        <button id="load-audit" type="button">Load recent activity</button>
+        <ul id="audit-items"></ul>
+      </section>
     </main>
     <script type="module" src="/app.js"></script>
   </body>

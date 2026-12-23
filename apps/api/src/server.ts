@@ -6,12 +6,10 @@ import { fileURLToPath } from "node:url";
 import { createChallenge, generateDigiprint } from "./identity.js";
 import { IdentityStore, type PublicKeyJson } from "./store.js";
 import QRCode from "qrcode";
-import { KodaBedrockService, type KodaChatMessage } from "./koda.js";
 
 const port = Number(process.env.PORT ?? 3000);
 export const store = new IdentityStore();
 export class RequestTooLargeError extends Error {}
-const koda = new KodaBedrockService();
 
 const DIGISKYE_CONTEXT = "digiskye:v1";
 const rateWindows = new Map<string, { count: number; resetAt: number }>();
@@ -94,11 +92,7 @@ async function verifySignature(
 }
 
 async function serveStatic(pathname: string, response: ServerResponse): Promise<void> {
-  const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
-  const workingRoot = path.resolve(process.cwd(), "apps/web");
-  const root = path.basename(sourceRoot) === "web" && path.basename(path.dirname(sourceRoot)) === "apps"
-    ? sourceRoot
-    : workingRoot;
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
   const requested = pathname === "/" ? "index.html" : pathname.replace(/^\//, "");
   const file = path.resolve(root, requested);
 
@@ -191,6 +185,7 @@ export const server = createServer(async (request, response) => {
         publicKey,
         createdAt: new Date().toISOString(),
       });
+      store.addAuditEvent({ actorId: id, action: "identity.registered" });
       sendJson(response, 201, { id, displayName });
       return;
     }
@@ -229,6 +224,7 @@ export const server = createServer(async (request, response) => {
       }
 
       const session = store.createSession(id);
+      store.addAuditEvent({ actorId: id, action: "session.verified" });
       applySecurityHeaders(response);
       response.setHeader(
         "set-cookie",
@@ -246,25 +242,10 @@ export const server = createServer(async (request, response) => {
       }
       await readJson(request);
       const token = store.createInvitation(identity.id);
+      store.addAuditEvent({ actorId: identity.id, action: "invitation.created", targetId: token });
       sendJson(response, 201, {
         token,
         link: `${url.protocol}//${url.host}/invite/${token}`,
-      });
-      return;
-    }
-
-    if (request.method === "GET" && url.pathname.startsWith("/api/invitations/")) {
-      const token = decodeURIComponent(url.pathname.slice("/api/invitations/".length));
-      const invitation = store.getInvitation(token);
-      if (!invitation) {
-        sendJson(response, 404, { error: "Invitation not found or expired" });
-        return;
-      }
-      const owner = store.get(invitation.ownerId);
-      sendJson(response, 200, {
-        token,
-        ownerId: invitation.ownerId,
-        displayName: owner?.displayName,
       });
       return;
     }
@@ -288,6 +269,22 @@ export const server = createServer(async (request, response) => {
       return;
     }
 
+    if (request.method === "GET" && url.pathname.startsWith("/api/invitations/")) {
+      const token = decodeURIComponent(url.pathname.slice("/api/invitations/".length));
+      const invitation = store.getInvitation(token);
+      if (!invitation) {
+        sendJson(response, 404, { error: "Invitation not found or expired" });
+        return;
+      }
+      const owner = store.get(invitation.ownerId);
+      sendJson(response, 200, {
+        token,
+        ownerId: invitation.ownerId,
+        displayName: owner?.displayName,
+      });
+      return;
+    }
+
     if (request.method === "POST" && url.pathname === "/api/connections") {
       const identity = getSessionIdentity(request);
       if (!identity) {
@@ -304,6 +301,12 @@ export const server = createServer(async (request, response) => {
         return;
       }
       const connectionId = store.createConnection(identity.id, resolvedPeerId);
+      store.addAuditEvent({
+        actorId: identity.id,
+        action: "connection.requested",
+        targetId: resolvedPeerId,
+        details: { connectionId },
+      });
       sendJson(response, 201, { id: connectionId, status: "pending" });
       return;
     }
@@ -331,6 +334,12 @@ export const server = createServer(async (request, response) => {
         connectionId,
         String(status) as "approved" | "rejected" | "paused" | "blocked" | "revoked",
       );
+      store.addAuditEvent({
+        actorId: identity.id,
+        action: "connection.status_changed",
+        targetId: connectionId,
+        details: { status: String(status) },
+      });
       sendJson(response, 200, { id: connectionId, status });
       return;
     }
@@ -359,6 +368,12 @@ export const server = createServer(async (request, response) => {
         String(capability) as "messages" | "voice" | "video" | "files",
         allowed,
       );
+      store.addAuditEvent({
+        actorId: identity.id,
+        action: "permission.changed",
+        targetId: connectionId,
+        details: { capability: String(capability), allowed },
+      });
       sendJson(response, 200, { connectionId, capability, allowed });
       return;
     }
@@ -396,83 +411,23 @@ export const server = createServer(async (request, response) => {
         kdfSalt,
         kdfIterations,
       });
+      store.addAuditEvent({
+        actorId: identity.id,
+        action: "vault_item.created",
+        targetId: id,
+        details: { itemType: String(itemType) },
+      });
       sendJson(response, 201, { id });
       return;
     }
 
-    if (request.method === "POST" && url.pathname === "/api/koda/chat") {
+    if (request.method === "GET" && url.pathname === "/api/audit") {
       const identity = getSessionIdentity(request);
       if (!identity) {
         sendJson(response, 401, { error: "Session required" });
         return;
       }
-      const body = (await readJson(request)) as Record<string, unknown>;
-      const messages = body.messages;
-      if (
-        !Array.isArray(messages) ||
-        messages.length === 0 ||
-        messages.length > 12 ||
-        !messages.every((message) => {
-          if (!message || typeof message !== "object") return false;
-          const item = message as Record<string, unknown>;
-          return (
-            (item.role === "user" || item.role === "assistant") &&
-            typeof item.content === "string" &&
-            item.content.length <= 8_000
-          );
-        })
-      ) {
-        sendJson(response, 400, { error: "Messages must contain 1-12 valid turns" });
-        return;
-      }
-
-      applySecurityHeaders(response);
-      response.setHeader("content-type", "text/event-stream");
-      response.setHeader("cache-control", "no-cache");
-      response.setHeader("connection", "keep-alive");
-      response.writeHead(200);
-      try {
-        for await (const text of koda.streamChat(messages as KodaChatMessage[])) {
-          response.write(`data: ${JSON.stringify({ text })}\n\n`);
-        }
-        response.write("data: [DONE]\n\n");
-      } catch (error) {
-        response.write(
-          `data: ${JSON.stringify({
-            error: error instanceof Error ? error.message : "Kodă request failed",
-          })}\n\n`,
-        );
-      }
-      response.end();
-      return;
-    }
-
-    if (request.method === "POST" && url.pathname === "/api/koda/image") {
-      const identity = getSessionIdentity(request);
-      if (!identity) {
-        sendJson(response, 401, { error: "Session required" });
-        return;
-      }
-      const body = (await readJson(request)) as Record<string, unknown>;
-      const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-      const inputImage =
-        typeof body.inputImageBase64 === "string" ? body.inputImageBase64 : undefined;
-      if (!prompt || prompt.length > 4_000) {
-        sendJson(response, 400, { error: "Prompt must contain 1-4000 characters" });
-        return;
-      }
-      if (inputImage && inputImage.length > 8_000_000) {
-        sendJson(response, 413, { error: "Input image is too large" });
-        return;
-      }
-      try {
-        const imageBase64 = await koda.generateImage(prompt, inputImage);
-        sendJson(response, 200, { imageBase64, mimeType: "image/png" });
-      } catch (error) {
-        sendJson(response, 503, {
-          error: error instanceof Error ? error.message : "Image generation unavailable",
-        });
-      }
+      sendJson(response, 200, { items: store.getAuditEvents(identity.id) });
       return;
     }
 

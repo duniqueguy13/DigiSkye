@@ -9,7 +9,6 @@
     "build": "tsc"
   },
   "dependencies": {
-    "@aws-sdk/client-bedrock-runtime": "^3.1196.0",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {

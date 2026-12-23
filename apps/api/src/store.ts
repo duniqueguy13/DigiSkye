@@ -67,6 +67,14 @@ export class IdentityStore {
         kdf_iterations INTEGER NOT NULL,
         created_at TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS audit_events (
+        id TEXT PRIMARY KEY,
+        actor_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target_id TEXT,
+        details TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
     `);
   }
 
@@ -89,7 +97,7 @@ export class IdentityStore {
 
   clear(): void {
     this.database.exec(
-      "DELETE FROM vault_items; DELETE FROM permissions; DELETE FROM connections; DELETE FROM invitations; DELETE FROM sessions; DELETE FROM challenges; DELETE FROM identities;",
+      "DELETE FROM audit_events; DELETE FROM vault_items; DELETE FROM permissions; DELETE FROM connections; DELETE FROM invitations; DELETE FROM sessions; DELETE FROM challenges; DELETE FROM identities;",
     );
   }
 
@@ -218,6 +226,59 @@ export class IdentityStore {
       iv: row.iv,
       kdfSalt: row.kdf_salt,
       kdfIterations: row.kdf_iterations,
+      createdAt: row.created_at,
+    }));
+  }
+
+  addAuditEvent(event: {
+    actorId: string;
+    action: string;
+    targetId?: string;
+    details?: Record<string, unknown>;
+  }): string {
+    const id = randomUUID();
+    this.database.prepare(`
+      INSERT INTO audit_events (id, actor_id, action, target_id, details, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      event.actorId,
+      event.action,
+      event.targetId ?? null,
+      JSON.stringify(event.details ?? {}),
+      new Date().toISOString(),
+    );
+    return id;
+  }
+
+  getAuditEvents(identityId: string): Array<{
+    id: string;
+    actorId: string;
+    action: string;
+    targetId?: string;
+    details: Record<string, unknown>;
+    createdAt: string;
+  }> {
+    const rows = this.database.prepare(`
+      SELECT id, actor_id, action, target_id, details, created_at
+      FROM audit_events
+      WHERE actor_id = ? OR target_id = ?
+      ORDER BY created_at DESC
+      LIMIT 100
+    `).all(identityId, identityId) as Array<{
+      id: string;
+      actor_id: string;
+      action: string;
+      target_id: string | null;
+      details: string;
+      created_at: string;
+    }>;
+    return rows.map((row) => ({
+      id: row.id,
+      actorId: row.actor_id,
+      action: row.action,
+      targetId: row.target_id ?? undefined,
+      details: JSON.parse(row.details) as Record<string, unknown>,
       createdAt: row.created_at,
     }));
   }

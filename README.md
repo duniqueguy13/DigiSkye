@@ -32,11 +32,12 @@ npm run build
 ```
 
 ## Documentation
+- [API reference](docs/api.md)
 - [Product brief](docs/product-brief.md)
 - [Data model](docs/data-model.md)
 - [Threat model](docs/threat-model.md)
 - [`.dsky` file format](docs/dsky-format.md)
-- [Kodă Dragon AI](docs/koda-ai.md)
+- [Deployment guide](docs/deployment.md)
 
 ## License
 DigiSkye is proprietary software. See [LICENSE](LICENSE).
