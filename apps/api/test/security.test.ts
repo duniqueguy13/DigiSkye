@@ -231,3 +231,33 @@ test("login creates a session and rejects bad and replayed signatures", async ()
   });
   assert.equal(replay.status, 401);
 });
+
+test("AES-GCM rejects a tampered vault ciphertext", async () => {
+  const salt = webcrypto.getRandomValues(new Uint8Array(16));
+  const iv = webcrypto.getRandomValues(new Uint8Array(12));
+  const baseKey = await webcrypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode("test-vault-passphrase"),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  const key = await webcrypto.subtle.deriveKey(
+    { name: "PBKDF2", salt, iterations: 210_000, hash: "SHA-256" },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+  const ciphertext = await webcrypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    key,
+    new TextEncoder().encode("private note"),
+  );
+  const tampered = new Uint8Array(ciphertext);
+  tampered[0] ^= 1;
+
+  await assert.rejects(
+    webcrypto.subtle.decrypt({ name: "AES-GCM", iv }, key, tampered),
+  );
+});

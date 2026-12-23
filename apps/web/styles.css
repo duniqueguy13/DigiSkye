@@ -66,6 +66,8 @@ label {
 }
 
 input,
+textarea,
+select,
 button {
   min-height: 48px;
   border-radius: 10px;
@@ -78,6 +80,16 @@ input {
   background: #09111e;
   color: #fff;
   padding: 0 14px;
+}
+
+textarea {
+  width: 100%;
+  min-height: 96px;
+  border: 1px solid #36506f;
+  background: #09111e;
+  color: #fff;
+  padding: 12px 14px;
+  resize: vertical;
 }
 
 button {

@@ -57,6 +57,16 @@ export class IdentityStore {
         allowed INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (connection_id, capability)
       );
+      CREATE TABLE IF NOT EXISTS vault_items (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        item_type TEXT NOT NULL,
+        ciphertext TEXT NOT NULL,
+        iv TEXT NOT NULL,
+        kdf_salt TEXT NOT NULL,
+        kdf_iterations INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
     `);
   }
 
@@ -79,7 +89,7 @@ export class IdentityStore {
 
   clear(): void {
     this.database.exec(
-      "DELETE FROM permissions; DELETE FROM connections; DELETE FROM invitations; DELETE FROM sessions; DELETE FROM challenges; DELETE FROM identities;",
+      "DELETE FROM vault_items; DELETE FROM permissions; DELETE FROM connections; DELETE FROM invitations; DELETE FROM sessions; DELETE FROM challenges; DELETE FROM identities;",
     );
   }
 
@@ -152,6 +162,64 @@ export class IdentityStore {
     if (!row || row.allowed !== 1) return false;
     const connection = this.getConnection(connectionId);
     return connection?.status === "approved";
+  }
+
+  addVaultItem(item: {
+    ownerId: string;
+    itemType: "contact" | "note";
+    ciphertext: string;
+    iv: string;
+    kdfSalt: string;
+    kdfIterations: number;
+  }): string {
+    const id = randomUUID();
+    this.database.prepare(`
+      INSERT INTO vault_items (
+        id, owner_id, item_type, ciphertext, iv, kdf_salt, kdf_iterations, created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      id,
+      item.ownerId,
+      item.itemType,
+      item.ciphertext,
+      item.iv,
+      item.kdfSalt,
+      item.kdfIterations,
+      new Date().toISOString(),
+    );
+    return id;
+  }
+
+  getVaultItems(ownerId: string): Array<{
+    id: string;
+    itemType: "contact" | "note";
+    ciphertext: string;
+    iv: string;
+    kdfSalt: string;
+    kdfIterations: number;
+    createdAt: string;
+  }> {
+    const rows = this.database.prepare(`
+      SELECT id, item_type, ciphertext, iv, kdf_salt, kdf_iterations, created_at
+      FROM vault_items WHERE owner_id = ? ORDER BY created_at DESC
+    `).all(ownerId) as Array<{
+      id: string;
+      item_type: "contact" | "note";
+      ciphertext: string;
+      iv: string;
+      kdf_salt: string;
+      kdf_iterations: number;
+      created_at: string;
+    }>;
+    return rows.map((row) => ({
+      id: row.id,
+      itemType: row.item_type,
+      ciphertext: row.ciphertext,
+      iv: row.iv,
+      kdfSalt: row.kdf_salt,
+      kdfIterations: row.kdf_iterations,
+      createdAt: row.created_at,
+    }));
   }
 
   get(id: string): Identity | undefined {

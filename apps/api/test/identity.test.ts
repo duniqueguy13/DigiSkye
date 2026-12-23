@@ -101,3 +101,18 @@ test("invitations are scoped to an owner and expire", () => {
   const expired = store.createInvitation("DGP-INVI-TATION-X", -1);
   assert.equal(store.getInvitation(expired), undefined);
 });
+
+test("vault items stay encrypted and can be listed only by owner", () => {
+  const store = new IdentityStore(":memory:");
+  const id = store.addVaultItem({
+    ownerId: "DGP-VAUL-TOWN-ER01",
+    itemType: "note",
+    ciphertext: "ciphertext-only",
+    iv: "initialization-vector",
+    kdfSalt: "salt",
+    kdfIterations: 210_000,
+  });
+  assert.ok(id);
+  assert.equal(store.getVaultItems("DGP-VAUL-TOWN-ER01")[0].ciphertext, "ciphertext-only");
+  assert.equal(store.getVaultItems("DGP-OTHER-OWNER").length, 0);
+});

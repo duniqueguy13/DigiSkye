@@ -59,6 +59,24 @@
           <button id="deny-permission" type="button">Deny</button>
         </div>
       </section>
+
+      <section class="card" aria-labelledby="vault-heading">
+        <h2 id="vault-heading">Encrypted Digiprint vault</h2>
+        <label for="vault-passphrase">Vault passphrase</label>
+        <input id="vault-passphrase" type="password" minlength="12" />
+        <form id="vault-form">
+          <label for="vault-item-type">Item type</label>
+          <select id="vault-item-type">
+            <option value="note">Text note</option>
+            <option value="contact">Contact</option>
+          </select>
+          <label for="vault-content">Encrypted item content</label>
+          <textarea id="vault-content" required></textarea>
+          <button type="submit">Encrypt and save</button>
+        </form>
+        <button id="load-vault" type="button">Load and decrypt items</button>
+        <ul id="vault-items"></ul>
+      </section>
     </main>
     <script type="module" src="/app.js"></script>
   </body>

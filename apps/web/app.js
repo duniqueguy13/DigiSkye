@@ -188,3 +188,109 @@ async function setPermission(allowed) {
 
 document.querySelector("#allow-permission").addEventListener("click", () => setPermission(true));
 document.querySelector("#deny-permission").addEventListener("click", () => setPermission(false));
+
+async function deriveVaultKey(passphrase, salt, iterations) {
+  const baseKey = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(passphrase),
+    "PBKDF2",
+    false,
+    ["deriveKey"],
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: "PBKDF2",
+      salt,
+      iterations,
+      hash: "SHA-256",
+    },
+    baseKey,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+function fromBase64Url(value) {
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padding = "=".repeat((4 - (base64.length % 4)) % 4);
+  return Uint8Array.from(atob(base64 + padding), (character) => character.charCodeAt(0));
+}
+
+document.querySelector("#vault-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const passphrase = document.querySelector("#vault-passphrase").value;
+  if (passphrase.length < 12) {
+    document.querySelector("#connection-status").textContent =
+      "Use a vault passphrase of at least 12 characters.";
+    return;
+  }
+
+  try {
+    const iterations = 210_000;
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const key = await deriveVaultKey(passphrase, salt, iterations);
+    const plaintext = new TextEncoder().encode(
+      document.querySelector("#vault-content").value,
+    );
+    const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plaintext);
+    const response = await fetch("/api/vault", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        itemType: document.querySelector("#vault-item-type").value,
+        ciphertext: toBase64Url(encrypted),
+        iv: toBase64Url(iv),
+        kdfSalt: toBase64Url(salt),
+        kdfIterations: iterations,
+      }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error ?? "Could not save vault item");
+    document.querySelector("#connection-status").textContent =
+      "Encrypted vault item saved.";
+  } catch (error) {
+    document.querySelector("#connection-status").textContent =
+      error instanceof Error ? error.message : "Could not save vault item";
+  }
+});
+
+document.querySelector("#load-vault").addEventListener("click", async () => {
+  const passphrase = document.querySelector("#vault-passphrase").value;
+  if (passphrase.length < 12) {
+    document.querySelector("#connection-status").textContent =
+      "Enter the vault passphrase first.";
+    return;
+  }
+
+  const response = await fetch("/api/vault");
+  const body = await response.json();
+  if (!response.ok) {
+    document.querySelector("#connection-status").textContent =
+      body.error ?? "Could not load vault";
+    return;
+  }
+
+  const list = document.querySelector("#vault-items");
+  list.replaceChildren();
+  for (const item of body.items) {
+    try {
+      const salt = fromBase64Url(item.kdfSalt);
+      const iv = fromBase64Url(item.iv);
+      const key = await deriveVaultKey(passphrase, salt, item.kdfIterations);
+      const plaintext = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv },
+        key,
+        fromBase64Url(item.ciphertext),
+      );
+      const entry = document.createElement("li");
+      entry.textContent = `${item.itemType}: ${new TextDecoder().decode(plaintext)}`;
+      list.append(entry);
+    } catch {
+      const entry = document.createElement("li");
+      entry.textContent = `${item.itemType}: unable to decrypt`;
+      list.append(entry);
+    }
+  }
+});

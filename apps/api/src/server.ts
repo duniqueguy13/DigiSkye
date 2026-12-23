@@ -357,6 +357,53 @@ export const server = createServer(async (request, response) => {
       return;
     }
 
+    if (request.method === "POST" && url.pathname === "/api/vault") {
+      const identity = getSessionIdentity(request);
+      if (!identity) {
+        sendJson(response, 401, { error: "Session required" });
+        return;
+      }
+      const body = (await readJson(request)) as Record<string, unknown>;
+      const itemType = body.itemType;
+      const ciphertext = typeof body.ciphertext === "string" ? body.ciphertext : "";
+      const iv = typeof body.iv === "string" ? body.iv : "";
+      const kdfSalt = typeof body.kdfSalt === "string" ? body.kdfSalt : "";
+      const kdfIterations =
+        typeof body.kdfIterations === "number" && Number.isInteger(body.kdfIterations)
+          ? body.kdfIterations
+          : 0;
+      if (
+        !["contact", "note"].includes(String(itemType)) ||
+        !ciphertext ||
+        !iv ||
+        !kdfSalt ||
+        kdfIterations < 100_000
+      ) {
+        sendJson(response, 400, { error: "Valid encrypted vault item data is required" });
+        return;
+      }
+      const id = store.addVaultItem({
+        ownerId: identity.id,
+        itemType: String(itemType) as "contact" | "note",
+        ciphertext,
+        iv,
+        kdfSalt,
+        kdfIterations,
+      });
+      sendJson(response, 201, { id });
+      return;
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/vault") {
+      const identity = getSessionIdentity(request);
+      if (!identity) {
+        sendJson(response, 401, { error: "Session required" });
+        return;
+      }
+      sendJson(response, 200, { items: store.getVaultItems(identity.id) });
+      return;
+    }
+
     if (request.method === "GET" && url.pathname.startsWith("/api/identity/")) {
       const id = decodeURIComponent(url.pathname.slice("/api/identity/".length));
       const identity = store.get(id);
