@@ -10,6 +10,9 @@ coverage/
 *.key
 *.p12
 *.pfx
+*.db
+*.db-shm
+*.db-wal
 .aws/
 .DS_Store
 Thumbs.db

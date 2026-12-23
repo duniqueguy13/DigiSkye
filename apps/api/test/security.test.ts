@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { webcrypto } from "node:crypto";
 
 process.env.NODE_ENV = "test";
+process.env.DIGISKYE_DB = ":memory:";
 
 let server: import("node:http").Server;
 let baseUrl: string;
