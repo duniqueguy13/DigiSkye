@@ -29,6 +29,36 @@
           <p class="warning">Keep the private key safe. The server only receives the public key.</p>
         </div>
       </section>
+
+      <section class="card" id="connections-card" aria-labelledby="connections-heading">
+        <h2 id="connections-heading">Connections</h2>
+        <button id="create-invitation" type="button">Create invitation</button>
+        <p id="invitation-link"></p>
+        <img id="invitation-qr" alt="Invitation QR code" hidden />
+
+        <form id="connection-form">
+          <label for="peer-id">Peer Digiprint or invitation token</label>
+          <input id="peer-id" maxlength="100" required />
+          <button type="submit">Request connection</button>
+        </form>
+        <p id="connection-status" role="status"></p>
+        <div id="connection-controls" hidden>
+          <button type="button" data-status="approved">Approve</button>
+          <button type="button" data-status="rejected">Reject</button>
+          <button type="button" data-status="paused">Pause</button>
+          <button type="button" data-status="blocked">Block</button>
+          <button type="button" data-status="revoked">Revoke</button>
+          <label for="permission-capability">Permission</label>
+          <select id="permission-capability">
+            <option>messages</option>
+            <option>voice</option>
+            <option>video</option>
+            <option>files</option>
+          </select>
+          <button id="allow-permission" type="button">Allow</button>
+          <button id="deny-permission" type="button">Deny</button>
+        </div>
+      </section>
     </main>
     <script type="module" src="/app.js"></script>
   </body>

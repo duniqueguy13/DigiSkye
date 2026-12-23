@@ -38,6 +38,25 @@ export class IdentityStore {
         digiprint_id TEXT NOT NULL,
         expires_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS invitations (
+        token TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS connections (
+        id TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        peer_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS permissions (
+        connection_id TEXT NOT NULL,
+        capability TEXT NOT NULL,
+        allowed INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (connection_id, capability)
+      );
     `);
   }
 
@@ -59,7 +78,80 @@ export class IdentityStore {
   }
 
   clear(): void {
-    this.database.exec("DELETE FROM sessions; DELETE FROM challenges; DELETE FROM identities;");
+    this.database.exec(
+      "DELETE FROM permissions; DELETE FROM connections; DELETE FROM invitations; DELETE FROM sessions; DELETE FROM challenges; DELETE FROM identities;",
+    );
+  }
+
+  createInvitation(ownerId: string, ttlMs = 15 * 60_000): string {
+    const token = randomUUID();
+    this.database.prepare(`
+      INSERT INTO invitations (token, owner_id, expires_at, created_at)
+      VALUES (?, ?, ?, ?)
+    `).run(token, ownerId, Date.now() + ttlMs, new Date().toISOString());
+    return token;
+  }
+
+  getInvitation(token: string): { token: string; ownerId: string; expiresAt: number } | undefined {
+    const row = this.database.prepare(`
+      SELECT token, owner_id, expires_at FROM invitations WHERE token = ?
+    `).get(token) as { token: string; owner_id: string; expires_at: number } | undefined;
+    if (!row || row.expires_at < Date.now()) return undefined;
+    return { token: row.token, ownerId: row.owner_id, expiresAt: row.expires_at };
+  }
+
+  createConnection(ownerId: string, peerId: string): string {
+    const id = randomUUID();
+    this.database.prepare(`
+      INSERT INTO connections (id, owner_id, peer_id, status, updated_at)
+      VALUES (?, ?, ?, 'pending', ?)
+    `).run(id, ownerId, peerId, new Date().toISOString());
+    for (const capability of ["messages", "voice", "video", "files"]) {
+      this.database.prepare(`
+        INSERT INTO permissions (connection_id, capability, allowed)
+        VALUES (?, ?, 0)
+      `).run(id, capability);
+    }
+    return id;
+  }
+
+  getConnection(id: string): {
+    id: string;
+    ownerId: string;
+    peerId: string;
+    status: string;
+  } | undefined {
+    const row = this.database.prepare(`
+      SELECT id, owner_id, peer_id, status FROM connections WHERE id = ?
+    `).get(id) as
+      | { id: string; owner_id: string; peer_id: string; status: string }
+      | undefined;
+    if (!row) return undefined;
+    return { id: row.id, ownerId: row.owner_id, peerId: row.peer_id, status: row.status };
+  }
+
+  setConnectionStatus(id: string, status: "approved" | "rejected" | "paused" | "blocked" | "revoked"): boolean {
+    const result = this.database.prepare(`
+      UPDATE connections SET status = ?, updated_at = ? WHERE id = ?
+    `).run(status, new Date().toISOString(), id);
+    return result.changes === 1;
+  }
+
+  setPermission(connectionId: string, capability: "messages" | "voice" | "video" | "files", allowed: boolean): boolean {
+    const result = this.database.prepare(`
+      UPDATE permissions SET allowed = ? WHERE connection_id = ? AND capability = ?
+    `).run(allowed ? 1 : 0, connectionId, capability);
+    return result.changes === 1;
+  }
+
+  isPermissionAllowed(connectionId: string, capability: string): boolean {
+    if (!["messages", "voice", "video", "files"].includes(capability)) return false;
+    const row = this.database.prepare(`
+      SELECT allowed FROM permissions WHERE connection_id = ? AND capability = ?
+    `).get(connectionId, capability) as { allowed: number } | undefined;
+    if (!row || row.allowed !== 1) return false;
+    const connection = this.getConnection(connectionId);
+    return connection?.status === "approved";
   }
 
   get(id: string): Identity | undefined {

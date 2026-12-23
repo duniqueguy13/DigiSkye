@@ -55,3 +55,49 @@ test("SQLite data survives an IdentityStore restart", () => {
   assert.equal(restarted.get("DGP-PERS-IST-ENCE")?.displayName, "Persistent");
   restarted.close();
 });
+
+test("connections default to deny and support pause block and revoke", () => {
+  const store = new IdentityStore(":memory:");
+  store.add({
+    id: "DGP-OWNER-TEST-ONE",
+    displayName: "Owner",
+    publicKey: { kty: "OKP", crv: "Ed25519", x: "A".repeat(43) },
+    createdAt: "2026-01-01T00:00:00.000Z",
+  });
+  store.add({
+    id: "DGP-PEER-TEST-TWO",
+    displayName: "Peer",
+    publicKey: { kty: "OKP", crv: "Ed25519", x: "B".repeat(43) },
+    createdAt: "2026-01-01T00:00:00.000Z",
+  });
+
+  const connectionId = store.createConnection("DGP-OWNER-TEST-ONE", "DGP-PEER-TEST-TWO");
+  assert.equal(store.isPermissionAllowed(connectionId, "messages"), false);
+  assert.equal(store.setPermission(connectionId, "messages", true), true);
+  assert.equal(store.isPermissionAllowed(connectionId, "messages"), false);
+
+  assert.equal(store.setConnectionStatus(connectionId, "approved"), true);
+  assert.equal(store.isPermissionAllowed(connectionId, "messages"), true);
+  assert.equal(store.setConnectionStatus(connectionId, "paused"), true);
+  assert.equal(store.isPermissionAllowed(connectionId, "messages"), false);
+  assert.equal(store.setConnectionStatus(connectionId, "blocked"), true);
+  assert.equal(store.isPermissionAllowed(connectionId, "messages"), false);
+  assert.equal(store.setConnectionStatus(connectionId, "revoked"), true);
+  assert.equal(store.isPermissionAllowed(connectionId, "messages"), false);
+});
+
+test("invitations are scoped to an owner and expire", () => {
+  const store = new IdentityStore(":memory:");
+  store.add({
+    id: "DGP-INVI-TATION-X",
+    displayName: "Invite owner",
+    publicKey: { kty: "OKP", crv: "Ed25519", x: "C".repeat(43) },
+    createdAt: "2026-01-01T00:00:00.000Z",
+  });
+
+  const token = store.createInvitation("DGP-INVI-TATION-X");
+  assert.equal(store.getInvitation(token)?.ownerId, "DGP-INVI-TATION-X");
+
+  const expired = store.createInvitation("DGP-INVI-TATION-X", -1);
+  assert.equal(store.getInvitation(expired), undefined);
+});

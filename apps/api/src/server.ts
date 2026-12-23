@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createChallenge, generateDigiprint } from "./identity.js";
 import { IdentityStore, type PublicKeyJson } from "./store.js";
+import QRCode from "qrcode";
 
 const port = Number(process.env.PORT ?? 3000);
 export const store = new IdentityStore();
@@ -120,6 +121,16 @@ async function serveStatic(pathname: string, response: ServerResponse): Promise<
   }
 }
 
+function getSessionIdentity(request: IncomingMessage) {
+  const cookie = request.headers.cookie ?? "";
+  const match = cookie
+    .split(";")
+    .map((part) => part.trim())
+    .find((part) => part.startsWith("digiskye_session="));
+  if (!match) return undefined;
+  return store.getSession(match.slice("digiskye_session=".length));
+}
+
 export const server = createServer(async (request, response) => {
   const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
 
@@ -218,6 +229,131 @@ export const server = createServer(async (request, response) => {
         `digiskye_session=${session}; HttpOnly; SameSite=Strict; Path=/; Max-Age=900`,
       );
       sendJson(response, 200, { verified: true, id, displayName: identity.displayName });
+      return;
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/invitations") {
+      const identity = getSessionIdentity(request);
+      if (!identity) {
+        sendJson(response, 401, { error: "Session required" });
+        return;
+      }
+      await readJson(request);
+      const token = store.createInvitation(identity.id);
+      sendJson(response, 201, {
+        token,
+        link: `${url.protocol}//${url.host}/invite/${token}`,
+      });
+      return;
+    }
+
+    if (request.method === "GET" && url.pathname.startsWith("/api/invitations/")) {
+      const token = decodeURIComponent(url.pathname.slice("/api/invitations/".length));
+      const invitation = store.getInvitation(token);
+      if (!invitation) {
+        sendJson(response, 404, { error: "Invitation not found or expired" });
+        return;
+      }
+      const owner = store.get(invitation.ownerId);
+      sendJson(response, 200, {
+        token,
+        ownerId: invitation.ownerId,
+        displayName: owner?.displayName,
+      });
+      return;
+    }
+
+    if (request.method === "GET" && url.pathname.endsWith("/qr")) {
+      const parts = url.pathname.split("/");
+      const token = decodeURIComponent(parts.at(-2) ?? "");
+      const invitation = store.getInvitation(token);
+      if (!invitation) {
+        sendJson(response, 404, { error: "Invitation not found or expired" });
+        return;
+      }
+      const svg = await QRCode.toString(
+        `${url.protocol}//${url.host}/invite/${token}`,
+        { type: "svg", margin: 1 },
+      );
+      applySecurityHeaders(response);
+      response.setHeader("content-type", "image/svg+xml");
+      response.writeHead(200);
+      response.end(svg);
+      return;
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/connections") {
+      const identity = getSessionIdentity(request);
+      if (!identity) {
+        sendJson(response, 401, { error: "Session required" });
+        return;
+      }
+      const body = (await readJson(request)) as Record<string, unknown>;
+      const peerId = typeof body.peerId === "string" ? body.peerId : "";
+      const invitationToken = typeof body.invitationToken === "string" ? body.invitationToken : "";
+      const invitation = invitationToken ? store.getInvitation(invitationToken) : undefined;
+      const resolvedPeerId = invitation?.ownerId ?? peerId;
+      if (!resolvedPeerId || !store.get(resolvedPeerId) || resolvedPeerId === identity.id) {
+        sendJson(response, 400, { error: "A valid different Digiprint is required" });
+        return;
+      }
+      const connectionId = store.createConnection(identity.id, resolvedPeerId);
+      sendJson(response, 201, { id: connectionId, status: "pending" });
+      return;
+    }
+
+    if (request.method === "PATCH" && url.pathname.startsWith("/api/connections/")) {
+      const identity = getSessionIdentity(request);
+      if (!identity) {
+        sendJson(response, 401, { error: "Session required" });
+        return;
+      }
+      const parts = url.pathname.split("/");
+      const connectionId = decodeURIComponent(parts.at(-1) ?? "");
+      const connection = store.getConnection(connectionId);
+      if (!connection || (connection.ownerId !== identity.id && connection.peerId !== identity.id)) {
+        sendJson(response, 403, { error: "Not authorized for this connection" });
+        return;
+      }
+      const body = (await readJson(request)) as Record<string, unknown>;
+      const status = body.status;
+      if (!["approved", "rejected", "paused", "blocked", "revoked"].includes(String(status))) {
+        sendJson(response, 400, { error: "Invalid connection status" });
+        return;
+      }
+      store.setConnectionStatus(
+        connectionId,
+        String(status) as "approved" | "rejected" | "paused" | "blocked" | "revoked",
+      );
+      sendJson(response, 200, { id: connectionId, status });
+      return;
+    }
+
+    if (request.method === "PUT" && url.pathname.includes("/permissions")) {
+      const identity = getSessionIdentity(request);
+      if (!identity) {
+        sendJson(response, 401, { error: "Session required" });
+        return;
+      }
+      const connectionId = decodeURIComponent(url.pathname.split("/")[3] ?? "");
+      const connection = store.getConnection(connectionId);
+      if (!connection || (connection.ownerId !== identity.id && connection.peerId !== identity.id)) {
+        sendJson(response, 403, { error: "Not authorized for this connection" });
+        return;
+      }
+      const body = (await readJson(request)) as Record<string, unknown>;
+      const allowed = body.allowed === true;
+      const capability = body.capability;
+      if (!["messages", "voice", "video", "files"].includes(String(capability))) {
+        sendJson(response, 400, { error: "Invalid permission capability" });
+        return;
+      }
+      store.setPermission(
+        connectionId,
+        String(capability) as "messages" | "voice" | "video" | "files",
+        allowed,
+      );
+      sendJson(response, 200, { connectionId, capability, allowed });
       return;
     }
 

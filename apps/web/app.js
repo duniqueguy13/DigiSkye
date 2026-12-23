@@ -6,6 +6,7 @@ const downloadKey = document.querySelector("#download-key");
 
 let privateKeyForDownload = null;
 let registeredDigiprint = null;
+let activeConnectionId = null;
 
 function toBase64Url(buffer) {
   return btoa(String.fromCharCode(...new Uint8Array(buffer)))
@@ -112,3 +113,78 @@ downloadKey.addEventListener("click", () => {
   link.click();
   URL.revokeObjectURL(url);
 });
+
+document.querySelector("#create-invitation").addEventListener("click", async () => {
+  const response = await fetch("/api/invitations", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  const body = await response.json();
+  if (!response.ok) {
+    document.querySelector("#invitation-link").textContent =
+      body.error ?? "Could not create an invitation";
+    return;
+  }
+
+  document.querySelector("#invitation-link").textContent = body.link;
+  const qr = document.querySelector("#invitation-qr");
+  qr.src = `/api/invitations/${encodeURIComponent(body.token)}/qr`;
+  qr.hidden = false;
+});
+
+document.querySelector("#connection-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const value = document.querySelector("#peer-id").value.trim();
+  const isInvitation = value.length > 20 && !value.startsWith("DGP-");
+  const response = await fetch("/api/connections", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(isInvitation ? { invitationToken: value } : { peerId: value }),
+  });
+  const body = await response.json();
+  if (!response.ok) {
+    document.querySelector("#connection-status").textContent =
+      body.error ?? "Could not request the connection";
+    return;
+  }
+
+  activeConnectionId = body.id;
+  document.querySelector("#connection-status").textContent =
+    `Connection ${body.id} is pending.`;
+  document.querySelector("#connection-controls").hidden = false;
+});
+
+document.querySelector("#connection-controls").addEventListener("click", async (event) => {
+  if (!activeConnectionId) return;
+  if (event.target.matches("[data-status]")) {
+    const status = event.target.dataset.status;
+    const response = await fetch(`/api/connections/${activeConnectionId}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    const body = await response.json();
+    document.querySelector("#connection-status").textContent =
+      response.ok ? `Connection status: ${body.status}` : body.error;
+  }
+});
+
+async function setPermission(allowed) {
+  if (!activeConnectionId) return;
+  const capability = document.querySelector("#permission-capability").value;
+  const response = await fetch(
+    `/api/connections/${activeConnectionId}/permissions`,
+    {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ capability, allowed }),
+    },
+  );
+  const body = await response.json();
+  document.querySelector("#connection-status").textContent =
+    response.ok ? `${capability} permission: ${allowed ? "allowed" : "denied"}` : body.error;
+}
+
+document.querySelector("#allow-permission").addEventListener("click", () => setPermission(true));
+document.querySelector("#deny-permission").addEventListener("click", () => setPermission(false));
