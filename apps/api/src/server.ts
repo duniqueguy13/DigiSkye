@@ -92,7 +92,11 @@ async function verifySignature(
 }
 
 async function serveStatic(pathname: string, response: ServerResponse): Promise<void> {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
+  const sourceRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../web");
+  const workingRoot = path.resolve(process.cwd(), "apps/web");
+  const root = path.basename(sourceRoot) === "web" && path.basename(path.dirname(sourceRoot)) === "apps"
+    ? sourceRoot
+    : workingRoot;
   const requested = pathname === "/" ? "index.html" : pathname.replace(/^\//, "");
   const file = path.resolve(root, requested);
 
