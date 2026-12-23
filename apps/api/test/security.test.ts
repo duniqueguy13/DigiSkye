@@ -11,6 +11,7 @@ let store: typeof import("../src/store.js").IdentityStore.prototype;
 before(async () => {
   const module = await import("../src/server.js");
   store = module.store;
+  (store as unknown as { clear(): void }).clear();
   server = module.server;
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", resolve);
@@ -103,6 +104,66 @@ test("oversized request bodies return 413", async () => {
     body: JSON.stringify({ displayName: "x".repeat(20_000) }),
   });
   assert.equal(response.status, 413);
+});
+
+test("API endpoint validation covers bad input and missing resources", async () => {
+  const badRegister = await fetch(`${baseUrl}/api/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ displayName: "Ada", publicKey: { kty: "RSA" } }),
+  });
+  assert.equal(badRegister.status, 400);
+
+  const invalidJson = await fetch(`${baseUrl}/api/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{",
+  });
+  assert.equal(invalidJson.status, 400);
+
+  const missingChallenge = await fetch(`${baseUrl}/api/challenge`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "DGP-NONE-NONE-NONE" }),
+  });
+  assert.equal(missingChallenge.status, 404);
+
+  const missingVerify = await fetch(`${baseUrl}/api/verify`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ id: "DGP-NONE-NONE-NONE", challenge: "none", signature: "none" }),
+  });
+  assert.equal(missingVerify.status, 401);
+
+  const missingIdentity = await fetch(`${baseUrl}/api/identity/DGP-NONE-NONE-NONE`);
+  assert.equal(missingIdentity.status, 404);
+
+  const unknownRoute = await fetch(`${baseUrl}/api/unknown`);
+  assert.equal(unknownRoute.status, 404);
+
+  const page = await fetch(`${baseUrl}/`);
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /DigiSkye/);
+});
+
+test("expired challenge signatures are rejected", async () => {
+  const identity = await createIdentity("Expired");
+  const registrationBody = await identity.registration.json();
+  const id = registrationBody.id;
+  (store as unknown as {
+    setChallenge(id: string, challenge: string, ttlMs?: number): void;
+  }).setChallenge(id, "expired-challenge", -1);
+
+  const expired = await fetch(`${baseUrl}/api/verify`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      id,
+      challenge: "expired-challenge",
+      signature: "unused",
+    }),
+  });
+  assert.equal(expired.status, 401);
 });
 
 test("login creates a session and rejects bad and replayed signatures", async () => {

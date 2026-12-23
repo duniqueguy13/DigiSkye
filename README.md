@@ -28,4 +28,13 @@ Open `http://localhost:3000`.
 ```powershell
 npm test
 npm run typecheck
+npm run build
 ```
+
+## Documentation
+- [Product brief](docs/product-brief.md)
+- [Data model](docs/data-model.md)
+- [Threat model](docs/threat-model.md)
+
+## License
+DigiSkye is proprietary software. See [LICENSE](LICENSE).
