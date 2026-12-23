@@ -1,3 +1,5 @@
+import { encodeDsky, decodeDsky } from "./dsky.js";
+
 const form = document.querySelector("#register-form");
 const status = document.querySelector("#status");
 const result = document.querySelector("#result");
@@ -97,19 +99,25 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
-downloadKey.addEventListener("click", () => {
+downloadKey.addEventListener("click", async () => {
   if (!privateKeyForDownload || !registeredDigiprint) {
     return;
   }
+  const passphrase = document.querySelector("#backup-passphrase").value;
+  if (passphrase.length < 12) {
+    status.textContent = "Use a backup passphrase of at least 12 characters.";
+    return;
+  }
 
-  const blob = new Blob(
-    [JSON.stringify({ id: registeredDigiprint, privateKey: privateKeyForDownload }, null, 2)],
-    { type: "application/json" },
+  const plaintext = new TextEncoder().encode(
+    JSON.stringify({ id: registeredDigiprint, privateKey: privateKeyForDownload }),
   );
+  const encoded = await encodeDsky(passphrase, "digiprint-key-backup", plaintext);
+  const blob = new Blob([encoded], { type: "application/vnd.digiskye+dsky" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${registeredDigiprint}-private-key.json`;
+  link.download = `${registeredDigiprint}.dsky`;
   link.click();
   URL.revokeObjectURL(url);
 });
@@ -292,5 +300,55 @@ document.querySelector("#load-vault").addEventListener("click", async () => {
       entry.textContent = `${item.itemType}: unable to decrypt`;
       list.append(entry);
     }
+  }
+});
+
+document.querySelector("#export-vault").addEventListener("click", async () => {
+  const passphrase = document.querySelector("#vault-passphrase").value;
+  if (passphrase.length < 12) {
+    document.querySelector("#connection-status").textContent =
+      "Enter a vault passphrase of at least 12 characters.";
+    return;
+  }
+  const response = await fetch("/api/vault");
+  const body = await response.json();
+  if (!response.ok) {
+    document.querySelector("#connection-status").textContent =
+      body.error ?? "Could not export vault";
+    return;
+  }
+  const encoded = await encodeDsky(
+    passphrase,
+    "vault-export",
+    new TextEncoder().encode(JSON.stringify(body.items)),
+  );
+  const url = URL.createObjectURL(new Blob([encoded], { type: "application/vnd.digiskye+dsky" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "digiskye-vault.dsky";
+  link.click();
+  URL.revokeObjectURL(url);
+});
+
+document.querySelector("#import-vault").addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const passphrase = document.querySelector("#vault-passphrase").value;
+  if (passphrase.length < 12) {
+    document.querySelector("#connection-status").textContent =
+      "Enter the vault passphrase before importing.";
+    return;
+  }
+  try {
+    const decoded = await decodeDsky(passphrase, new Uint8Array(await file.arrayBuffer()));
+    if (decoded.payloadType !== "vault-export") {
+      throw new Error("This .dsky file is not a vault export");
+    }
+    const items = JSON.parse(new TextDecoder().decode(decoded.plaintext));
+    document.querySelector("#connection-status").textContent =
+      `Imported vault export containing ${items.length} encrypted item(s).`;
+  } catch (error) {
+    document.querySelector("#connection-status").textContent =
+      error instanceof Error ? error.message : "Could not import .dsky file";
   }
 });

@@ -25,7 +25,9 @@
         <div id="result" hidden>
           <p><strong>Digiprint</strong></p>
           <code id="identity-id"></code>
-          <button id="download-key" type="button">Download private key</button>
+          <label for="backup-passphrase">Backup passphrase</label>
+          <input id="backup-passphrase" type="password" minlength="12" />
+          <button id="download-key" type="button">Download encrypted .dsky backup</button>
           <p class="warning">Keep the private key safe. The server only receives the public key.</p>
         </div>
       </section>
@@ -76,6 +78,9 @@
         </form>
         <button id="load-vault" type="button">Load and decrypt items</button>
         <ul id="vault-items"></ul>
+        <button id="export-vault" type="button">Export vault .dsky</button>
+        <label for="import-vault">Import vault .dsky</label>
+        <input id="import-vault" type="file" accept=".dsky" />
       </section>
     </main>
     <script type="module" src="/app.js"></script>

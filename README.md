@@ -35,6 +35,7 @@ npm run build
 - [Product brief](docs/product-brief.md)
 - [Data model](docs/data-model.md)
 - [Threat model](docs/threat-model.md)
+- [`.dsky` file format](docs/dsky-format.md)
 
 ## License
 DigiSkye is proprietary software. See [LICENSE](LICENSE).
