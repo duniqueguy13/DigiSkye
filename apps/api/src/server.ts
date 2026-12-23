@@ -6,10 +6,12 @@ import { fileURLToPath } from "node:url";
 import { createChallenge, generateDigiprint } from "./identity.js";
 import { IdentityStore, type PublicKeyJson } from "./store.js";
 import QRCode from "qrcode";
+import { KodaBedrockService, type KodaChatMessage } from "./koda.js";
 
 const port = Number(process.env.PORT ?? 3000);
 export const store = new IdentityStore();
 export class RequestTooLargeError extends Error {}
+const koda = new KodaBedrockService();
 
 const DIGISKYE_CONTEXT = "digiskye:v1";
 const rateWindows = new Map<string, { count: number; resetAt: number }>();
@@ -395,6 +397,82 @@ export const server = createServer(async (request, response) => {
         kdfIterations,
       });
       sendJson(response, 201, { id });
+      return;
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/koda/chat") {
+      const identity = getSessionIdentity(request);
+      if (!identity) {
+        sendJson(response, 401, { error: "Session required" });
+        return;
+      }
+      const body = (await readJson(request)) as Record<string, unknown>;
+      const messages = body.messages;
+      if (
+        !Array.isArray(messages) ||
+        messages.length === 0 ||
+        messages.length > 12 ||
+        !messages.every((message) => {
+          if (!message || typeof message !== "object") return false;
+          const item = message as Record<string, unknown>;
+          return (
+            (item.role === "user" || item.role === "assistant") &&
+            typeof item.content === "string" &&
+            item.content.length <= 8_000
+          );
+        })
+      ) {
+        sendJson(response, 400, { error: "Messages must contain 1-12 valid turns" });
+        return;
+      }
+
+      applySecurityHeaders(response);
+      response.setHeader("content-type", "text/event-stream");
+      response.setHeader("cache-control", "no-cache");
+      response.setHeader("connection", "keep-alive");
+      response.writeHead(200);
+      try {
+        for await (const text of koda.streamChat(messages as KodaChatMessage[])) {
+          response.write(`data: ${JSON.stringify({ text })}\n\n`);
+        }
+        response.write("data: [DONE]\n\n");
+      } catch (error) {
+        response.write(
+          `data: ${JSON.stringify({
+            error: error instanceof Error ? error.message : "Kodă request failed",
+          })}\n\n`,
+        );
+      }
+      response.end();
+      return;
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/koda/image") {
+      const identity = getSessionIdentity(request);
+      if (!identity) {
+        sendJson(response, 401, { error: "Session required" });
+        return;
+      }
+      const body = (await readJson(request)) as Record<string, unknown>;
+      const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+      const inputImage =
+        typeof body.inputImageBase64 === "string" ? body.inputImageBase64 : undefined;
+      if (!prompt || prompt.length > 4_000) {
+        sendJson(response, 400, { error: "Prompt must contain 1-4000 characters" });
+        return;
+      }
+      if (inputImage && inputImage.length > 8_000_000) {
+        sendJson(response, 413, { error: "Input image is too large" });
+        return;
+      }
+      try {
+        const imageBase64 = await koda.generateImage(prompt, inputImage);
+        sendJson(response, 200, { imageBase64, mimeType: "image/png" });
+      } catch (error) {
+        sendJson(response, 503, {
+          error: error instanceof Error ? error.message : "Image generation unavailable",
+        });
+      }
       return;
     }
 
