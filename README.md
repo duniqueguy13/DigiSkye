@@ -31,6 +31,10 @@ npm run typecheck
 npm run build
 ```
 
+## Public company website
+The marketing site lives in `apps/site`. It is a self-contained Next.js app
+intended for Vercel with Root Directory `apps/site`. See `apps/site/README.md`.
+
 ## Documentation
 - [API reference](docs/api.md)
 - [Product brief](docs/product-brief.md)
